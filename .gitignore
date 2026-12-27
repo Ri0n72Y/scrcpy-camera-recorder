@@ -1,0 +1,15 @@
+*.env
+.env*
+*.env.*
+!camera.env.example
+recordings/
+*.mp4
+*.log
+*.exe
+*.dll
+scrcpy-server
+*.jar
+*.zip
+*.bat
+*.vbs
+*.pdb
