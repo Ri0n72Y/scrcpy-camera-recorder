@@ -2,9 +2,9 @@ function Open-Preview {
     $state.Player = Start-Tool ffplay @(
         '-hide_banner','-loglevel','error','-an','-autoexit','-framedrop',
         '-window_title','Camera Preview','-flags','low_delay',
-        # Some camera streams report YCgCo, which FFplay cannot auto-scale.
-        # Override only the preview tag. Recording retains the original stream.
-        '-vf','setparams=colorspace=bt709',
+        # Keep FFplay's auto-scaler out of the YCgCo input link. Explicitly
+        # restore the source matrix for actual pixel conversion, preview only.
+        '-vf','setparams=colorspace=bt709,colorspace=iall=bt709:ispace=ycgco:all=bt709:fast=1',
         '-x',$cfg.PreviewWidth,'-y',$cfg.PreviewHeight,
         '-probesize','32768','-analyzeduration','0',
         '-f','h264','-framerate',$cfg.Fps,'-i','pipe:0'
