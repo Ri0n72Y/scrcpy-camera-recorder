@@ -136,10 +136,11 @@ namespace CameraRecorder {
 
         int videoPackets, audioPackets, earlyAudio;
         long? firstAudioDelta;
+        long audioShiftUs;
         public string ClipStats {
             get { lock (gate) {
-                return String.Format("[Relay] video={0} audio={1} earlyAudio={2} firstAudioMinusVideoUs={3}",
-                    videoPackets, audioPackets, earlyAudio, firstAudioDelta.HasValue ? firstAudioDelta.Value.ToString() : "n/a");
+                return String.Format("[Relay] video={0} audio={1} earlyAudio={2} firstAudioMinusVideoUs={3} audioShiftUs={4}",
+                    videoPackets, audioPackets, earlyAudio, firstAudioDelta.HasValue ? firstAudioDelta.Value.ToString() : "n/a", audioShiftUs);
             }}
         }
 
@@ -154,7 +155,16 @@ namespace CameraRecorder {
                     elapsed.Restart();
                 }
                 if (track == 1) {
-                    if (!firstAudioDelta.HasValue) firstAudioDelta = pts - origin;
+                    if (!firstAudioDelta.HasValue) {
+                        firstAudioDelta = pts - origin;
+                        // Different Android clock epochs can put every AAC packet
+                        // before the keyframe. Estimate a constant offset once;
+                        // keep device intervals and ordinary A/V skew unchanged.
+                        long arrivalUs = elapsed.Elapsed.Ticks / 10;
+                        long skewUs = arrivalUs - firstAudioDelta.Value;
+                        if (Math.Abs(skewUs) > 1000000L) audioShiftUs = skewUs;
+                    }
+                    pts += audioShiftUs;
                     if (pts < origin) earlyAudio++;
                 }
                 if (pts < last[track]) throw new InvalidDataException("PTS went backwards");
@@ -171,6 +181,7 @@ namespace CameraRecorder {
                 if (output != null || !Ready) throw new InvalidOperationException("Relay not ready");
                 videoPackets = audioPackets = earlyAudio = 0;
                 firstAudioDelta = null;
+                audioShiftUs = 0;
                 elapsed.Reset();
                 output = new Pipe(target);
             }
