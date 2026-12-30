@@ -5,7 +5,7 @@ param(
     [int]$VideoBitrate, [int]$AudioBitrate, [string]$AudioSource,
     [int]$Duration, [string]$OutputDir, [string]$Serial,
     [int]$PreviewWidth, [int]$PreviewHeight, [int]$DiskWarningGB,
-    [switch]$Check
+    [switch]$AutoRecord, [switch]$Check
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -57,7 +57,10 @@ try {
     Write-Host 'Starting camera... Q to quit.'
     while ($true) {
         if ($state.Player.Process.HasExited) {
-            if ($state.Player.Process.ExitCode -ne 0) { throw "FFplay: $($state.Player.Err.Result)" }
+            $code = $state.Player.Process.ExitCode
+            Write-Host "[Exit] FFplay closed (exit code $code)."
+            if ($state.Server.Process.HasExited) { throw 'Device server exited' }
+            if ($code -ne 0 -or !$ready) { throw 'Preview stopped unexpectedly' }
             break
         }
         if ($state.Server.Process.HasExited) { throw 'Device server exited' }
@@ -66,14 +69,17 @@ try {
         if (!$ready) {
             if ($state.Relay.Ready) {
                 $ready = $true
-                Write-Host "$($state.Relay.Width)x$($state.Relay.Height) - G: record/stop  Q: quit"
+                Write-Host "$($state.Relay.Width)x$($state.Relay.Height) - Preview ready. Focus this PowerShell window: G = record/stop, Q = quit."
+                if ($AutoRecord) { Start-Clip }
+                else { Write-Host "[Idle] Not recording. Clip limit in seconds (0 = unlimited): $($cfg.Duration)" }
             } elseif ($timer.Elapsed.TotalSeconds -gt 20) {
                 throw 'Camera or microphone startup timed out'
             }
         }
         if ([Console]::KeyAvailable) {
             $key = [Console]::ReadKey($true).Key
-            if ($key -eq 'Q') { break }
+            if ($key -eq 'Q') { Write-Host '[Exit] Q pressed in PowerShell.'; break }
+            if (!$ready -and $key -eq 'G') { Write-Host 'Wait for preview, then press G again.' }
             if ($ready -and $key -eq 'G' -and ($timer.ElapsedMilliseconds - $lastKey) -gt 400) {
                 if ($state.Writer) { Stop-Clip }
                 else {
@@ -96,6 +102,17 @@ try {
         finally {
             Close-Tool $state.Player
             Close-Device
+            # ReadToEndAsync completes only after the process pipes close.
+            foreach ($tool in @($state.Player, $state.Server)) {
+                if (!$tool) { continue }
+                foreach ($task in @($tool.Out, $tool.Err)) {
+                    try {
+                        if (!$task.Wait(1000)) { Write-Warning "$($tool.Name) log timeout"; continue }
+                        if ($task.Result.Trim()) { Write-Host "[$($tool.Name)] $($task.Result.Trim())" }
+                    } catch { Write-Warning $_.Exception.Message }
+                }
+            }
+            if (!$state.ContainsKey('Path')) { Write-Host '[Session] No recording requested.' }
         }
     }
 }
