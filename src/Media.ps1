@@ -2,9 +2,8 @@ function Open-Preview {
     $state.Player = Start-Tool ffplay @(
         '-hide_banner','-loglevel','error','-an','-autoexit','-framedrop',
         '-window_title','Camera Preview','-flags','low_delay',
-        # Keep FFplay's auto-scaler out of the YCgCo input link. Explicitly
-        # restore the source matrix for actual pixel conversion, preview only.
-        '-vf','setparams=colorspace=bt709,colorspace=iall=bt709:ispace=ycgco:all=bt709:fast=1',
+        # Honor the decoded matrix (YCgCo or BT.709) before FFplay auto-scaling.
+        '-vf','colorspace=iprimaries=bt709:itrc=bt709:all=bt709:fast=1',
         '-x',$cfg.PreviewWidth,'-y',$cfg.PreviewHeight,
         '-probesize','32768','-analyzeduration','0',
         '-f','h264','-framerate',$cfg.Fps,'-i','pipe:0'
@@ -14,7 +13,7 @@ function Open-Preview {
 
 function Test-Clip([string]$Path) {
     $json = Invoke-Tool ffprobe @(
-        '-v','error','-show_entries','stream=codec_name,width,height,start_time,duration:format=duration',
+        '-v','error','-show_entries','stream=codec_name,width,height,color_space,color_range,color_transfer,color_primaries,start_time,duration:format=duration',
         '-of','json',$Path
     )
     $probe = $json | ConvertFrom-Json
@@ -24,6 +23,14 @@ function Test-Clip([string]$Path) {
     $v = $video[0]
     $a = $audio[0]
     Write-Host "H.264 $($v.width)x$($v.height) + AAC, $($probe.format.duration)s"
+    foreach ($field in 'color_space','color_range','color_transfer','color_primaries') {
+        $value = 'unknown'
+        if ($v.PSObject.Properties[$field]) { $value = $v.$field }
+        Write-Host "[MP4] $field = $value"
+        if ($field -eq 'color_space' -and $value -eq 'ycgco') {
+            Write-Warning 'YCgCo recording: some players may display incorrect colors.'
+        }
+    }
     foreach ($field in 'start_time','duration') {
         if ($v.PSObject.Properties[$field] -and $a.PSObject.Properties[$field]) {
             $delta = [double]$a.$field - [double]$v.$field
