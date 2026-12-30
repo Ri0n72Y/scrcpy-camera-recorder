@@ -47,10 +47,5 @@ function Close-Device {
     }
     if ($state.Server) {
         Close-Tool $state.Server
-        if ($state.Failed) {
-            foreach ($task in $state.Server.Out,$state.Server.Err) {
-                if ($task.Status -eq 'RanToCompletion') { Write-Host $task.Result }
-            }
-        }
     }
 }
