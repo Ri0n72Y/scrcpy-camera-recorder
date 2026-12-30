@@ -4,7 +4,7 @@ function Read-Settings($Overrides) {
         Rotation='ROTATION'; VideoBitrate='VIDEO_BITRATE'; AudioBitrate='AUDIO_BITRATE'
         AudioSource='AUDIO_SOURCE'; Duration='DURATION'; OutputDir='OUTPUT_DIR'
         PreviewWidth='PREVIEW_WIDTH'; PreviewHeight='PREVIEW_HEIGHT'
-        Serial='DEVICE_SERIAL'; DiskWarningGB='DISK_WARNING_GB'
+        VideoColor='VIDEO_COLOR'; Serial='DEVICE_SERIAL'; DiskWarningGB='DISK_WARNING_GB'
     }
     $file = Join-Path $root 'camera.env'
     if (!(Test-Path -LiteralPath $file)) { throw 'Copy camera.env.example to camera.env and fill in the settings.' }
@@ -20,6 +20,10 @@ function Read-Settings($Overrides) {
     foreach ($name in $keys.Keys) {
         $v = $values[$keys[$name]]
         if ($Overrides.ContainsKey($name)) { $v = $Overrides[$name] }
+        if ($name -eq 'VideoColor') {
+            if (!$v) { $v = 'auto' }
+            if ($v -notin 'auto','bt709') { throw 'VIDEO_COLOR must be auto or bt709' }
+        }
         if ($name -ne 'Serial' -and [string]::IsNullOrWhiteSpace([string]$v)) {
             throw "Missing setting $($keys[$name])"
         }
