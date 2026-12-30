@@ -18,13 +18,19 @@ function Open-Device {
     if ($port -notmatch '^\d+$') { throw 'ADB did not allocate a TCP port' }
     $state.Port = [int]$port
 
+    $codec = 'i-frame-interval=1'
+    if ($cfg.VideoColor -eq 'bt709') {
+        # Android MediaFormat: BT.709, limited range, SDR transfer.
+        $codec += ',color-standard=1,color-range=2,color-transfer=3'
+        Write-Host '[Camera] Requesting BT.709 SDR from Android encoder'
+    }
     $options = @(
         "scid=$id", 'tunnel_forward=true', 'control=false', 'cleanup=false',
         'send_device_meta=false', 'send_stream_meta=true', 'send_dummy_byte=true',
         'send_frame_meta=true', 'video=true', 'video_source=camera', 'video_codec=h264',
         "camera_id=$($cfg.CameraId)", "camera_size=$($cfg.Size)", "camera_fps=$($cfg.Fps)",
         "capture_orientation=$($cfg.Rotation)", "video_bit_rate=$($cfg.VideoBitrate)",
-        'video_codec_options=i-frame-interval=1', 'audio=true', 'audio_codec=aac',
+        "video_codec_options=$codec", 'audio=true', 'audio_codec=aac',
         "audio_source=$($cfg.AudioSource)", "audio_bit_rate=$($cfg.AudioBitrate)"
     )
     $command = 'echo $$ > ' + $state.Remote + '.pid; export CLASSPATH=' + $jar +
