@@ -13,16 +13,19 @@ function Open-Preview {
 
 function Test-Clip([string]$Path) {
     $json = Invoke-Tool ffprobe @(
-        '-v','error','-show_entries','stream=codec_name,width,height,color_space,color_range,color_transfer,color_primaries,start_time,duration:format=duration',
+        '-v','error','-show_entries','stream=index,codec_type,codec_name,nb_frames,width,height,color_space,color_range,color_transfer,color_primaries,start_time,duration:format=duration',
         '-of','json',$Path
     )
     $probe = $json | ConvertFrom-Json
     $video = @($probe.streams | Where-Object { $_.codec_name -eq 'h264' })
     $audio = @($probe.streams | Where-Object { $_.codec_name -eq 'aac' })
-    if (!$video.Count -or !$audio.Count) { throw 'Missing H.264 or AAC track' }
+    foreach ($track in $probe.streams) {
+        Write-Host "[MP4] $($track | ConvertTo-Json -Compress)"
+    }
+    if ($audio.Count -eq 0) { Write-Warning 'No AAC track in MP4. Check microphone playback.' }
+    if ($video.Count -eq 0) { Write-Warning 'No H.264 track in MP4.'; return }
     $v = $video[0]
-    $a = $audio[0]
-    Write-Host "H.264 $($v.width)x$($v.height) + AAC, $($probe.format.duration)s"
+    Write-Host "H.264 $($v.width)x$($v.height), $($probe.format.duration)s"
     foreach ($field in 'color_space','color_range','color_transfer','color_primaries') {
         $value = 'unknown'
         if ($v.PSObject.Properties[$field]) { $value = $v.$field }
@@ -31,6 +34,8 @@ function Test-Clip([string]$Path) {
             Write-Warning 'YCgCo recording: some players may display incorrect colors.'
         }
     }
+    if ($audio.Count -eq 0) { return }
+    $a = $audio[0]
     foreach ($field in 'start_time','duration') {
         if ($v.PSObject.Properties[$field] -and $a.PSObject.Properties[$field]) {
             $delta = [double]$a.$field - [double]$v.$field
@@ -75,6 +80,7 @@ function Stop-Clip {
             if (!$started) { Write-Host 'No completed keyframe yet.' }
             return
         }
+        if ($state.Relay.PSObject.Properties['ClipStats']) { Write-Host $state.Relay.ClipStats }
         Write-Host "Saved $($state.Path)"
         Test-Clip $state.Path
     } catch { Write-Warning $_.Exception.Message }
