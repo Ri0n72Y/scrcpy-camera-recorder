@@ -134,6 +134,15 @@ namespace CameraRecorder {
             }
         }
 
+        int videoPackets, audioPackets, earlyAudio;
+        long? firstAudioDelta;
+        public string ClipStats {
+            get { lock (gate) {
+                return String.Format("[Relay] video={0} audio={1} earlyAudio={2} firstAudioMinusVideoUs={3}",
+                    videoPackets, audioPackets, earlyAudio, firstAudioDelta.HasValue ? firstAudioDelta.Value.ToString() : "n/a");
+            }}
+        }
+
         void Record(int track, byte[] bytes, long pts, bool key) {
             try {
                 if (!elapsed.IsRunning) {
@@ -144,10 +153,15 @@ namespace CameraRecorder {
                     last[0] = last[1] = -1;
                     elapsed.Restart();
                 }
+                if (track == 1) {
+                    if (!firstAudioDelta.HasValue) firstAudioDelta = pts - origin;
+                    if (pts < origin) earlyAudio++;
+                }
                 if (pts < last[track]) throw new InvalidDataException("PTS went backwards");
                 if (pts < origin || pts == last[track]) return;
                 long ms = (pts - origin) / 1000;
                 output.Send(track == 0 ? Flv.Video(bytes, ms, key) : Flv.Audio(bytes, ms, false));
+                if (track == 0) videoPackets++; else audioPackets++;
                 last[track] = pts;
             } catch (Exception e) { output.Error = e.Message; }
         }
@@ -155,6 +169,8 @@ namespace CameraRecorder {
         public void Begin(Stream target) {
             lock (gate) {
                 if (output != null || !Ready) throw new InvalidOperationException("Relay not ready");
+                videoPackets = audioPackets = earlyAudio = 0;
+                firstAudioDelta = null;
                 elapsed.Reset();
                 output = new Pipe(target);
             }
